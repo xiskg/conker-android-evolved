@@ -1289,7 +1289,6 @@ private:
     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout dsl_ = VK_NULL_HANDLE;
     VkPipelineLayout layout_ = VK_NULL_HANDLE;
-    VkDescriptorPool ui_pool_ = VK_NULL_HANDLE;
     bool ui_ = false;
     Attach desired_;
     Attach active_;
@@ -1601,7 +1600,6 @@ VulkanBackend::~VulkanBackend() {
     for (VkSemaphore s : present_sem_) vkDestroySemaphore(dev_, s, nullptr);
     if (query_pool_) vkDestroyQueryPool(dev_, query_pool_, nullptr);
     if (timeline_) vkDestroySemaphore(dev_, timeline_, nullptr);
-    if (ui_pool_) vkDestroyDescriptorPool(dev_, ui_pool_, nullptr);
     if (layout_) vkDestroyPipelineLayout(dev_, layout_, nullptr);
     if (dsl_) vkDestroyDescriptorSetLayout(dev_, dsl_, nullptr);
     if (swap_) vkDestroySwapchainKHR(dev_, swap_, nullptr);
@@ -2119,13 +2117,6 @@ void VulkanBackend::CreateBlitSamplers() {
 }
 
 bool VulkanBackend::InitUi() {
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16};
-    VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pi.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    pi.maxSets = 16;
-    pi.poolSizeCount = 1;
-    pi.pPoolSizes = &ps;
-    if (vkCreateDescriptorPool(dev_, &pi, nullptr, &ui_pool_) != VK_SUCCESS) return false;
     ImGui_ImplVulkan_InitInfo ii{};
     ii.ApiVersion = api_;
     ii.Instance = inst_;
@@ -2133,7 +2124,10 @@ bool VulkanBackend::InitUi() {
     ii.Device = dev_;
     ii.QueueFamily = qfam_;
     ii.Queue = queue_;
-    ii.DescriptorPool = ui_pool_;
+    // ImGui 1.93 puts its samplers (VK_DESCRIPTOR_TYPE_SAMPLER) and its textures (VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)
+    // in descriptor sets of their own. A pool with only COMBINED_IMAGE_SAMPLER lets Adreno through but makes
+    // Mali's vkUpdateDescriptorSets crash, so let ImGui create its own pool, which uses the right types.
+    ii.DescriptorPoolSize = 64;
     ii.MinImageCount = 2;
     // its vertex buffers go round per draw: one per picture, kMaxGen a frame with frame generation, kFrames in flight
     ii.ImageCount = std::max<uint32_t>(uint32_t(bb_.size()), kFrames * kMaxGen + 1);
